@@ -1,0 +1,199 @@
+{
+  "rowLevelSecurity": {
+    "version": "1.0",
+    "description": "Row-Level Security configuration for enterprise Power BI deployment",
+    "roles": [
+      {
+        "name": "Sales_Region_North_America",
+        "description": "Users can only see sales data for North America region",
+        "members": [
+          "user1@company.com",
+          "user2@company.com",
+          "SalesTeamNA@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimTerritory",
+            "filterExpression": "[TerritoryRegion] = \"North America\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Sales_Region_Europe",
+        "description": "Users can only see sales data for Europe region",
+        "members": [
+          "user3@company.com",
+          "user4@company.com",
+          "SalesTeamEU@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimTerritory",
+            "filterExpression": "[TerritoryRegion] = \"Europe\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Sales_Region_Asia_Pacific",
+        "description": "Users can only see sales data for Asia Pacific region",
+        "members": [
+          "user5@company.com",
+          "SalesTeamAPAC@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimTerritory",
+            "filterExpression": "[TerritoryRegion] = \"Asia Pacific\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Sales_Manager_Dynamic",
+        "description": "Managers see data for their assigned territories based on email",
+        "members": [
+          "manager1@company.com",
+          "manager2@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimTerritory",
+            "filterExpression": "[ManagerEmail] = USERPRINCIPALNAME()",
+            "filterType": "Dynamic"
+          }
+        ]
+      },
+      {
+        "name": "Customer_Segment_Enterprise",
+        "description": "Users can only see enterprise customer segment",
+        "members": [
+          "enterpriseteam@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimCustomer",
+            "filterExpression": "[CustomerSegment] = \"Enterprise\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Customer_Segment_SMB",
+        "description": "Users can only see SMB customer segment",
+        "members": [
+          "smbteam@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimCustomer",
+            "filterExpression": "[CustomerSegment] = \"SMB\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Product_Category_Access",
+        "description": "Dynamic role based on user's product category assignment",
+        "members": [
+          "productteam@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimProduct",
+            "filterExpression": "[Category] IN {CUSTOMDATA()}",
+            "filterType": "Dynamic",
+            "usesCustomData": true
+          }
+        ]
+      },
+      {
+        "name": "Time_Period_Current_Year",
+        "description": "Users can only see current year data",
+        "members": [
+          "analyst1@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimDate",
+            "filterExpression": "[Year] = YEAR(TODAY())",
+            "filterType": "Dynamic"
+          }
+        ]
+      },
+      {
+        "name": "Multi_Table_Filter",
+        "description": "Example of applying filters across multiple tables",
+        "members": [
+          "multiteam@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "DimTerritory",
+            "filterExpression": "[TerritoryRegion] IN {\"North America\", \"Europe\"}",
+            "filterType": "Static"
+          },
+          {
+            "table": "DimCustomer",
+            "filterExpression": "[CustomerSegment] <> \"Test\"",
+            "filterType": "Static"
+          }
+        ]
+      },
+      {
+        "name": "Department_Based_Access",
+        "description": "Dynamic access based on user's department from Azure AD",
+        "members": [
+          "AllDepartmentUsers@company.com"
+        ],
+        "tableFilters": [
+          {
+            "table": "SecurityMapping",
+            "filterExpression": "[Department] = USERNAME()",
+            "filterType": "Dynamic",
+            "requiresSecurityTable": true
+          }
+        ]
+      }
+    ],
+    "testAccounts": [
+      {
+        "username": "test.na@company.com",
+        "roles": ["Sales_Region_North_America"],
+        "expectedResults": {
+          "territoriesVisible": ["United States", "Canada"],
+          "totalSalesApprox": 1500000
+        }
+      },
+      {
+        "username": "test.eu@company.com",
+        "roles": ["Sales_Region_Europe"],
+        "expectedResults": {
+          "territoriesVisible": ["United Kingdom", "Germany", "France"],
+          "totalSalesApprox": 2000000
+        }
+      },
+      {
+        "username": "test.manager@company.com",
+        "roles": ["Sales_Manager_Dynamic"],
+        "expectedResults": {
+          "territoriesVisible": "Based on ManagerEmail field",
+          "totalSalesApprox": "Varies"
+        }
+      }
+    ],
+    "bestPractices": [
+      "Use dynamic RLS with USERPRINCIPALNAME() or USERNAME() for scalability",
+      "Create a security mapping table for complex scenarios",
+      "Test RLS thoroughly with View as Role feature",
+      "Document all roles and their purpose",
+      "Use Azure AD groups for role membership when possible",
+      "Monitor RLS performance impact with DAX Studio",
+      "Implement least privilege principle",
+      "Consider using Object-Level Security (OLS) for sensitive columns",
+      "Use bi-directional relationships carefully with RLS",
+      "Validate RLS in all environments (Dev, Test, Prod)"
+    ]
+  }
+}

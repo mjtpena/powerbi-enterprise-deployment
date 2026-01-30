@@ -1,0 +1,92 @@
+{
+  "testConfiguration": {
+    "authentication": {
+      "tenantId": "YOUR_TENANT_ID",
+      "clientId": "YOUR_CLIENT_ID",
+      "clientSecret": "YOUR_CLIENT_SECRET",
+      "note": "Set these values as environment variables for security"
+    },
+    "testEnvironment": {
+      "workspaceId": "YOUR_TEST_WORKSPACE_ID",
+      "datasetId": "YOUR_TEST_DATASET_ID",
+      "reportId": "YOUR_TEST_REPORT_ID",
+      "pipelineId": "YOUR_PIPELINE_ID"
+    },
+    "testData": {
+      "sampleUsers": [
+        "testuser1@company.com",
+        "testuser2@company.com"
+      ],
+      "sampleRoles": [
+        "TestRole1",
+        "TestRole2"
+      ]
+    },
+    "testSettings": {
+      "apiTimeout": 30,
+      "refreshTimeout": 3600,
+      "retryAttempts": 3,
+      "retryDelay": 5
+    },
+    "environmentVariables": {
+      "required": [
+        "POWERBI_TENANT_ID",
+        "POWERBI_CLIENT_ID",
+        "POWERBI_CLIENT_SECRET",
+        "TEST_WORKSPACE_ID",
+        "TEST_DATASET_ID"
+      ],
+      "optional": [
+        "TEST_REPORT_ID",
+        "TEST_PIPELINE_ID",
+        "TEST_OPERATION_ID"
+      ]
+    },
+    "testScenarios": [
+      {
+        "name": "Authentication Tests",
+        "description": "Test various authentication scenarios",
+        "tests": [
+          "test_service_principal_authentication",
+          "test_invalid_credentials",
+          "test_token_refresh"
+        ]
+      },
+      {
+        "name": "Dataset Operations",
+        "description": "Test dataset refresh and management",
+        "tests": [
+          "test_get_dataset_refresh_history",
+          "test_update_dataset_parameters",
+          "test_dataset_refresh",
+          "test_take_over_dataset"
+        ]
+      },
+      {
+        "name": "Report Operations",
+        "description": "Test report export and cloning",
+        "tests": [
+          "test_export_report",
+          "test_clone_report",
+          "test_rebind_report"
+        ]
+      },
+      {
+        "name": "RLS Operations",
+        "description": "Test Row-Level Security management",
+        "tests": [
+          "test_get_rls_roles",
+          "test_add_rls_user"
+        ]
+      },
+      {
+        "name": "Performance Tests",
+        "description": "Test API performance and scalability",
+        "tests": [
+          "test_api_response_time",
+          "test_multiple_concurrent_requests"
+        ]
+      }
+    ]
+  }
+}

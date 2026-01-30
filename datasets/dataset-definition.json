@@ -1,0 +1,227 @@
+{
+  "datasetDefinition": {
+    "name": "Enterprise Sales Analytics",
+    "description": "Comprehensive sales analytics dataset for enterprise reporting",
+    "version": "1.0.0",
+    "configuration": {
+      "defaultMode": "Import",
+      "incrementalRefresh": {
+        "enabled": true,
+        "rollingWindowGranularity": "Year",
+        "rollingWindowPeriods": 3,
+        "incrementalGranularity": "Day",
+        "incrementalPeriods": 7
+      },
+      "largeDataset": {
+        "enabled": true,
+        "maxMemoryPercentage": 80
+      },
+      "queryTimeout": 3600,
+      "maxConnections": 10
+    },
+    "dataSources": [
+      {
+        "name": "AzureSQLDatabase",
+        "type": "AzureSqlDatabase",
+        "connectionString": "Server=tcp:sqlserver.database.windows.net,1433;Database=AdventureWorks;",
+        "authentication": {
+          "type": "ServicePrincipal",
+          "tenantId": "{{TENANT_ID}}",
+          "clientId": "{{CLIENT_ID}}",
+          "clientSecret": "{{CLIENT_SECRET}}"
+        },
+        "privacyLevel": "Organizational",
+        "encryptConnection": true
+      },
+      {
+        "name": "DataLakeStorage",
+        "type": "AzureDataLakeGen2",
+        "url": "https://storageaccount.dfs.core.windows.net/",
+        "authentication": {
+          "type": "OAuth2",
+          "resource": "https://storage.azure.com/"
+        }
+      },
+      {
+        "name": "RESTAPISource",
+        "type": "Web",
+        "url": "https://api.example.com/data",
+        "authentication": {
+          "type": "Bearer",
+          "token": "{{API_TOKEN}}"
+        }
+      }
+    ],
+    "tables": [
+      {
+        "name": "FactSales",
+        "sourceType": "SQL",
+        "sourceQuery": "SELECT * FROM dbo.FactSales WHERE OrderDate >= @StartDate",
+        "partitionStrategy": "IncrementalRefresh",
+        "storageMode": "Import",
+        "refreshPolicy": {
+          "type": "Incremental",
+          "incrementalColumn": "OrderDate"
+        }
+      },
+      {
+        "name": "DimCustomer",
+        "sourceType": "SQL",
+        "sourceQuery": "SELECT * FROM dbo.DimCustomer",
+        "storageMode": "Import",
+        "refreshPolicy": {
+          "type": "Full"
+        }
+      },
+      {
+        "name": "DimProduct",
+        "sourceType": "SQL",
+        "sourceQuery": "SELECT * FROM dbo.DimProduct WHERE IsActive = 1",
+        "storageMode": "Import",
+        "refreshPolicy": {
+          "type": "Full"
+        }
+      },
+      {
+        "name": "DimDate",
+        "sourceType": "Calculated",
+        "storageMode": "Import",
+        "calculationScript": "CALENDAR(DATE(2020,1,1), DATE(2030,12,31))"
+      },
+      {
+        "name": "DimTerritory",
+        "sourceType": "SQL",
+        "sourceQuery": "SELECT * FROM dbo.DimTerritory",
+        "storageMode": "DirectQuery",
+        "refreshPolicy": {
+          "type": "None"
+        }
+      }
+    ],
+    "relationships": [
+      {
+        "name": "Sales_to_Customer",
+        "fromTable": "FactSales",
+        "fromColumn": "CustomerID",
+        "toTable": "DimCustomer",
+        "toColumn": "CustomerID",
+        "cardinality": "ManyToOne",
+        "crossFilterDirection": "Single",
+        "isActive": true
+      },
+      {
+        "name": "Sales_to_Product",
+        "fromTable": "FactSales",
+        "fromColumn": "ProductID",
+        "toTable": "DimProduct",
+        "toColumn": "ProductID",
+        "cardinality": "ManyToOne",
+        "crossFilterDirection": "Single",
+        "isActive": true
+      },
+      {
+        "name": "Sales_to_Date",
+        "fromTable": "FactSales",
+        "fromColumn": "OrderDate",
+        "toTable": "DimDate",
+        "toColumn": "Date",
+        "cardinality": "ManyToOne",
+        "crossFilterDirection": "Single",
+        "isActive": true
+      },
+      {
+        "name": "Sales_to_Territory",
+        "fromTable": "FactSales",
+        "fromColumn": "TerritoryID",
+        "toTable": "DimTerritory",
+        "toColumn": "TerritoryID",
+        "cardinality": "ManyToOne",
+        "crossFilterDirection": "Single",
+        "isActive": true
+      }
+    ],
+    "measures": [
+      {
+        "name": "Total Sales",
+        "table": "FactSales",
+        "expression": "SUM(FactSales[SalesAmount])",
+        "formatString": "\"$\"#,0.00",
+        "displayFolder": "Sales Metrics"
+      },
+      {
+        "name": "YTD Sales",
+        "table": "FactSales",
+        "expression": "CALCULATE([Total Sales], DATESYTD(DimDate[Date]))",
+        "formatString": "\"$\"#,0.00",
+        "displayFolder": "Time Intelligence"
+      },
+      {
+        "name": "YoY Growth %",
+        "table": "FactSales",
+        "expression": "VAR Current = [Total Sales]\nVAR Prior = [Prior Year Sales]\nRETURN DIVIDE(Current - Prior, Prior, 0)",
+        "formatString": "0.00%",
+        "displayFolder": "Time Intelligence"
+      }
+    ],
+    "calculatedColumns": [
+      {
+        "name": "Year-Month",
+        "table": "DimDate",
+        "expression": "FORMAT(DimDate[Date], \"YYYY-MM\")",
+        "dataType": "String"
+      },
+      {
+        "name": "Profit Margin",
+        "table": "FactSales",
+        "expression": "DIVIDE(FactSales[SalesAmount] - FactSales[TotalCost], FactSales[SalesAmount], 0)",
+        "dataType": "Decimal",
+        "formatString": "0.00%"
+      }
+    ],
+    "rowLevelSecurity": {
+      "enabled": true,
+      "roles": [
+        {
+          "name": "Sales_Region_US",
+          "tables": [
+            {
+              "name": "DimTerritory",
+              "filterExpression": "DimTerritory[TerritoryCountry] = \"United States\""
+            }
+          ]
+        },
+        {
+          "name": "Sales_Manager",
+          "tables": [
+            {
+              "name": "DimCustomer",
+              "filterExpression": "DimCustomer[Region] IN {USERNAME()}"
+            }
+          ]
+        }
+      ]
+    },
+    "dataRefresh": {
+      "schedule": {
+        "enabled": true,
+        "frequency": "Daily",
+        "times": ["06:00", "18:00"],
+        "timeZone": "UTC",
+        "notifyOption": "MailOnFailure"
+      }
+    },
+    "optimization": {
+      "aggregations": [
+        {
+          "name": "Agg_Sales_Monthly",
+          "table": "FactSales",
+          "granularity": "Month",
+          "columns": ["Year", "Month", "TerritoryID"],
+          "measures": ["SalesAmount", "TotalCost"]
+        }
+      ],
+      "autoDateTimeDisabled": true,
+      "summarizationOption": "Sum"
+    }
+  }
+}

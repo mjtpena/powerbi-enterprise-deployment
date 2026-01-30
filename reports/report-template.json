@@ -1,0 +1,270 @@
+{
+  "reportTemplate": {
+    "name": "Enterprise Sales Dashboard",
+    "description": "Template for enterprise sales reporting",
+    "version": "1.0.0",
+    "pages": [
+      {
+        "name": "Executive Summary",
+        "displayName": "Executive Summary",
+        "order": 0,
+        "visuals": [
+          {
+            "type": "card",
+            "name": "Total Sales Card",
+            "x": 0,
+            "y": 0,
+            "width": 200,
+            "height": 150,
+            "config": {
+              "measure": "Total Sales",
+              "title": "Total Sales",
+              "dataLabel": {
+                "show": true,
+                "format": "$#,0.00"
+              }
+            }
+          },
+          {
+            "type": "card",
+            "name": "YoY Growth Card",
+            "x": 220,
+            "y": 0,
+            "width": 200,
+            "height": 150,
+            "config": {
+              "measure": "YoY Growth %",
+              "title": "YoY Growth",
+              "dataLabel": {
+                "show": true,
+                "format": "0.00%"
+              }
+            }
+          },
+          {
+            "type": "lineChart",
+            "name": "Sales Trend",
+            "x": 0,
+            "y": 170,
+            "width": 600,
+            "height": 300,
+            "config": {
+              "xAxis": "DimDate[MonthName]",
+              "yAxis": "Total Sales",
+              "legend": {
+                "show": true,
+                "position": "Top"
+              },
+              "dataLabels": {
+                "show": false
+              }
+            }
+          },
+          {
+            "type": "barChart",
+            "name": "Sales by Category",
+            "x": 620,
+            "y": 170,
+            "width": 400,
+            "height": 300,
+            "config": {
+              "xAxis": "DimProduct[Category]",
+              "yAxis": "Total Sales",
+              "dataLabels": {
+                "show": true,
+                "format": "$#,0"
+              },
+              "sort": {
+                "by": "yAxis",
+                "order": "Descending"
+              }
+            }
+          }
+        ],
+        "filters": [
+          {
+            "table": "DimDate",
+            "column": "Year",
+            "type": "slicer",
+            "x": 1040,
+            "y": 0,
+            "width": 180,
+            "height": 150
+          },
+          {
+            "table": "DimTerritory",
+            "column": "TerritoryRegion",
+            "type": "slicer",
+            "x": 1040,
+            "y": 170,
+            "width": 180,
+            "height": 200
+          }
+        ]
+      },
+      {
+        "name": "Product Analysis",
+        "displayName": "Product Analysis",
+        "order": 1,
+        "visuals": [
+          {
+            "type": "table",
+            "name": "Product Performance Table",
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 500,
+            "config": {
+              "columns": [
+                "DimProduct[ProductName]",
+                "Total Sales",
+                "Total Cost",
+                "Gross Profit",
+                "Gross Profit Margin %",
+                "Units Sold"
+              ],
+              "formatting": {
+                "Total Sales": "$#,0.00",
+                "Total Cost": "$#,0.00",
+                "Gross Profit": "$#,0.00",
+                "Gross Profit Margin %": "0.00%"
+              }
+            }
+          },
+          {
+            "type": "treemap",
+            "name": "Product Category Treemap",
+            "x": 820,
+            "y": 0,
+            "width": 400,
+            "height": 500,
+            "config": {
+              "group": "DimProduct[Category]",
+              "values": "Total Sales",
+              "dataLabels": {
+                "show": true,
+                "format": "$#,0"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Customer Insights",
+        "displayName": "Customer Insights",
+        "order": 2,
+        "visuals": [
+          {
+            "type": "map",
+            "name": "Sales by Geography",
+            "x": 0,
+            "y": 0,
+            "width": 600,
+            "height": 400,
+            "config": {
+              "location": "DimCustomer[Country]",
+              "size": "Total Sales",
+              "dataLabels": {
+                "show": true
+              }
+            }
+          },
+          {
+            "type": "donutChart",
+            "name": "Sales by Segment",
+            "x": 620,
+            "y": 0,
+            "width": 400,
+            "height": 400,
+            "config": {
+              "legend": "DimCustomer[CustomerSegment]",
+              "values": "Total Sales",
+              "dataLabels": {
+                "show": true,
+                "format": "$#,0"
+              }
+            }
+          },
+          {
+            "type": "matrix",
+            "name": "Customer Matrix",
+            "x": 0,
+            "y": 420,
+            "width": 1000,
+            "height": 300,
+            "config": {
+              "rows": "DimCustomer[CustomerName]",
+              "columns": "DimDate[Year]",
+              "values": ["Total Sales", "Order Count"],
+              "formatting": {
+                "Total Sales": "$#,0.00"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "theme": {
+      "name": "Corporate",
+      "colors": {
+        "primary": "#0078D4",
+        "secondary": "#106EBE",
+        "background": "#FFFFFF",
+        "foreground": "#000000",
+        "accent": "#F2C811"
+      },
+      "textClasses": {
+        "title": {
+          "fontSize": 20,
+          "fontFamily": "Segoe UI",
+          "fontWeight": "Bold"
+        },
+        "label": {
+          "fontSize": 12,
+          "fontFamily": "Segoe UI"
+        }
+      }
+    },
+    "interactions": {
+      "crossFilter": true,
+      "crossHighlight": true,
+      "drillThrough": [
+        {
+          "sourcePage": "Executive Summary",
+          "targetPage": "Product Analysis",
+          "passingFields": ["DimProduct[Category]"]
+        }
+      ]
+    },
+    "bookmarks": [
+      {
+        "name": "Current Year",
+        "displayName": "Current Year View",
+        "filters": [
+          {
+            "table": "DimDate",
+            "column": "Year",
+            "value": "YEAR(TODAY())"
+          }
+        ]
+      },
+      {
+        "name": "Last Year",
+        "displayName": "Last Year View",
+        "filters": [
+          {
+            "table": "DimDate",
+            "column": "Year",
+            "value": "YEAR(TODAY())-1"
+          }
+        ]
+      }
+    ],
+    "deploymentSettings": {
+      "defaultPage": "Executive Summary",
+      "mobileOptimized": true,
+      "accessibilityEnabled": true,
+      "persistFilters": true
+    }
+  }
+}

@@ -1,0 +1,233 @@
+{
+  "deploymentPipeline": {
+    "name": "Enterprise Sales Analytics Pipeline",
+    "description": "Deployment pipeline for enterprise sales analytics solution",
+    "version": "1.0.0",
+    "stages": [
+      {
+        "name": "Development",
+        "order": 0,
+        "workspace": {
+          "name": "Sales Analytics - DEV",
+          "id": "{{DEV_WORKSPACE_ID}}",
+          "description": "Development environment for testing and building"
+        },
+        "configuration": {
+          "autoRefresh": false,
+          "allowManualRefresh": true,
+          "dataRetentionDays": 30,
+          "parameters": {
+            "Environment": "Development",
+            "ServerName": "dev-sqlserver.database.windows.net",
+            "DatabaseName": "AdventureWorks_DEV",
+            "StorageAccount": "devstorage"
+          }
+        },
+        "accessControl": {
+          "developers": ["developer1@company.com", "developer2@company.com"],
+          "testers": ["tester1@company.com"]
+        }
+      },
+      {
+        "name": "Test",
+        "order": 1,
+        "workspace": {
+          "name": "Sales Analytics - TEST",
+          "id": "{{TEST_WORKSPACE_ID}}",
+          "description": "Testing environment for UAT and validation"
+        },
+        "configuration": {
+          "autoRefresh": true,
+          "refreshSchedule": ["08:00", "20:00"],
+          "allowManualRefresh": true,
+          "dataRetentionDays": 60,
+          "parameters": {
+            "Environment": "Test",
+            "ServerName": "test-sqlserver.database.windows.net",
+            "DatabaseName": "AdventureWorks_TEST",
+            "StorageAccount": "teststorage"
+          }
+        },
+        "accessControl": {
+          "developers": ["developer1@company.com"],
+          "testers": ["tester1@company.com", "tester2@company.com"],
+          "businessUsers": ["businessuser1@company.com"]
+        },
+        "approvals": {
+          "required": true,
+          "approvers": ["testlead@company.com", "productowner@company.com"],
+          "minimumApprovals": 1
+        }
+      },
+      {
+        "name": "Production",
+        "order": 2,
+        "workspace": {
+          "name": "Sales Analytics - PROD",
+          "id": "{{PROD_WORKSPACE_ID}}",
+          "description": "Production environment for end users"
+        },
+        "configuration": {
+          "autoRefresh": true,
+          "refreshSchedule": ["06:00", "12:00", "18:00"],
+          "allowManualRefresh": false,
+          "dataRetentionDays": 365,
+          "parameters": {
+            "Environment": "Production",
+            "ServerName": "prod-sqlserver.database.windows.net",
+            "DatabaseName": "AdventureWorks_PROD",
+            "StorageAccount": "prodstorage"
+          },
+          "highAvailability": true,
+          "backupEnabled": true
+        },
+        "accessControl": {
+          "admins": ["admin@company.com"],
+          "businessUsers": ["*@company.com"],
+          "readOnlyUsers": ["external@partner.com"]
+        },
+        "approvals": {
+          "required": true,
+          "approvers": ["admin@company.com", "director@company.com"],
+          "minimumApprovals": 2,
+          "requireChangeTicket": true
+        },
+        "monitoring": {
+          "enabled": true,
+          "alertEmail": "pbi-alerts@company.com",
+          "thresholds": {
+            "refreshDurationMinutes": 60,
+            "failureCount": 2,
+            "queryDurationSeconds": 30
+          }
+        }
+      }
+    ],
+    "deploymentRules": [
+      {
+        "name": "Sequential Deployment",
+        "description": "Must deploy to Test before Production",
+        "rule": "test_deployment_required",
+        "enabled": true
+      },
+      {
+        "name": "Business Hours Only",
+        "description": "Production deployments only during business hours",
+        "rule": "production_deployment_schedule",
+        "enabled": true,
+        "schedule": {
+          "daysOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+          "timeWindow": {
+            "start": "09:00",
+            "end": "17:00"
+          },
+          "timezone": "UTC"
+        }
+      },
+      {
+        "name": "Automated Tests",
+        "description": "Run automated tests before deployment",
+        "rule": "run_tests_before_deploy",
+        "enabled": true,
+        "testSuite": "smoke-tests"
+      }
+    ],
+    "notifications": {
+      "deploymentStart": {
+        "enabled": true,
+        "recipients": ["devops@company.com"]
+      },
+      "deploymentSuccess": {
+        "enabled": true,
+        "recipients": ["devops@company.com", "productowner@company.com"]
+      },
+      "deploymentFailure": {
+        "enabled": true,
+        "recipients": ["devops@company.com", "oncall@company.com"],
+        "urgency": "high"
+      }
+    },
+    "rollbackStrategy": {
+      "enabled": true,
+      "automaticRollback": false,
+      "backupRetentionDays": 30
+    }
+  },
+  "artifacts": [
+    {
+      "type": "Dataset",
+      "name": "SalesDataset",
+      "id": "{{SALES_DATASET_ID}}",
+      "deployToAllStages": true,
+      "parametersMapping": {
+        "ServerName": "stage-specific",
+        "DatabaseName": "stage-specific"
+      }
+    },
+    {
+      "type": "Report",
+      "name": "Sales Executive Dashboard",
+      "id": "{{EXECUTIVE_REPORT_ID}}",
+      "deployToAllStages": true,
+      "datasetBinding": "SalesDataset"
+    },
+    {
+      "type": "Report",
+      "name": "Sales Manager Dashboard",
+      "id": "{{MANAGER_REPORT_ID}}",
+      "deployToAllStages": true,
+      "datasetBinding": "SalesDataset"
+    },
+    {
+      "type": "Dashboard",
+      "name": "Sales Overview",
+      "id": "{{OVERVIEW_DASHBOARD_ID}}",
+      "deployToStages": ["Test", "Production"]
+    }
+  ],
+  "preDeploymentChecks": [
+    {
+      "name": "Validate DAX",
+      "type": "validation",
+      "script": "scripts/validate-dax.ps1"
+    },
+    {
+      "name": "Check Data Sources",
+      "type": "validation",
+      "script": "scripts/check-datasources.ps1"
+    },
+    {
+      "name": "Verify RLS Roles",
+      "type": "validation",
+      "script": "scripts/verify-rls.ps1"
+    },
+    {
+      "name": "Performance Test",
+      "type": "test",
+      "script": "scripts/performance-test.ps1"
+    }
+  ],
+  "postDeploymentTasks": [
+    {
+      "name": "Refresh Datasets",
+      "type": "action",
+      "script": "scripts/refresh-datasets.ps1",
+      "waitForCompletion": true
+    },
+    {
+      "name": "Update RLS Assignments",
+      "type": "action",
+      "script": "scripts/update-rls-assignments.ps1"
+    },
+    {
+      "name": "Send Notification",
+      "type": "notification",
+      "script": "scripts/send-deployment-notification.ps1"
+    },
+    {
+      "name": "Update Documentation",
+      "type": "action",
+      "script": "scripts/update-deployment-log.ps1"
+    }
+  ]
+}

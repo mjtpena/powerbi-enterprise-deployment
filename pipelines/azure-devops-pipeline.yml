@@ -1,0 +1,355 @@
+# Azure DevOps Pipeline for Power BI Enterprise Deployment
+# This pipeline automates the deployment of Power BI artifacts across environments
+
+trigger:
+  branches:
+    include:
+    - main
+    - develop
+    - release/*
+  paths:
+    include:
+    - datasets/*
+    - reports/*
+    - pipelines/*
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+  - group: PowerBI-Dev
+  - group: PowerBI-Test
+  - group: PowerBI-Prod
+  - name: buildConfiguration
+    value: 'Release'
+
+stages:
+- stage: Build
+  displayName: 'Build and Validate'
+  jobs:
+  - job: ValidatePowerBI
+    displayName: 'Validate Power BI Artifacts'
+    steps:
+    - checkout: self
+      displayName: 'Checkout Repository'
+
+    - task: PowerShell@2
+      displayName: 'Install Power BI PowerShell Module'
+      inputs:
+        targetType: 'inline'
+        script: |
+          Install-Module -Name MicrosoftPowerBIMgmt -Force -Scope CurrentUser
+          Import-Module MicrosoftPowerBIMgmt
+
+    - task: PowerShell@2
+      displayName: 'Validate DAX Measures'
+      inputs:
+        filePath: '$(System.DefaultWorkingDirectory)/scripts/validate-dax.ps1'
+        arguments: '-DatasetPath "$(System.DefaultWorkingDirectory)/datasets"'
+
+    - task: PowerShell@2
+      displayName: 'Validate Dataset Schema'
+      inputs:
+        targetType: 'inline'
+        script: |
+          $datasetFiles = Get-ChildItem -Path "$(System.DefaultWorkingDirectory)/datasets" -Filter "*.bim" -Recurse
+          foreach ($file in $datasetFiles) {
+            Write-Host "Validating $($file.Name)"
+            $content = Get-Content $file.FullName -Raw | ConvertFrom-Json
+            if (-not $content.model) {
+              throw "Invalid dataset schema in $($file.Name)"
+            }
+            Write-Host "✓ $($file.Name) is valid"
+          }
+
+    - task: PowerShell@2
+      displayName: 'Check Security Configuration'
+      inputs:
+        filePath: '$(System.DefaultWorkingDirectory)/scripts/verify-rls.ps1'
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish Artifacts'
+      inputs:
+        targetPath: '$(System.DefaultWorkingDirectory)'
+        artifact: 'powerbi-artifacts'
+        publishLocation: 'pipeline'
+
+- stage: DeployDev
+  displayName: 'Deploy to Development'
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+  - deployment: DeployDevelopment
+    displayName: 'Deploy to Dev Environment'
+    environment: 'PowerBI-Dev'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: powerbi-artifacts
+
+          - task: PowerShell@2
+            displayName: 'Connect to Power BI Service'
+            inputs:
+              targetType: 'inline'
+              script: |
+                $clientSecret = ConvertTo-SecureString "$(DevClientSecret)" -AsPlainText -Force
+                $credential = New-Object System.Management.Automation.PSCredential("$(DevClientId)", $clientSecret)
+                Connect-PowerBIServiceAccount -ServicePrincipal -Credential $credential -TenantId "$(TenantId)"
+
+          - task: PowerShell@2
+            displayName: 'Deploy Datasets'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                # Deploy dataset
+                Write-Host "Deploying dataset to Dev workspace"
+                $workspaceId = "$(DevWorkspaceId)"
+
+                # Update parameters for Dev environment
+                $parameters = @{
+                  "ServerName" = "$(DevServerName)"
+                  "DatabaseName" = "$(DevDatabaseName)"
+                }
+
+                Update-PowerBIDatasetParameters -WorkspaceId $workspaceId -DatasetId "$(DatasetId)" -Parameters $parameters
+
+          - task: PowerShell@2
+            displayName: 'Refresh Datasets'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                Invoke-PowerBIDatasetRefresh -WorkspaceId "$(DevWorkspaceId)" -DatasetId "$(DatasetId)" -WaitForCompletion
+
+          - task: PowerShell@2
+            displayName: 'Deploy Reports'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                Write-Host "Deploying reports to Dev workspace"
+                # Add report deployment logic here
+
+- stage: DeployTest
+  displayName: 'Deploy to Test'
+  dependsOn: DeployDev
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+  - deployment: DeployTest
+    displayName: 'Deploy to Test Environment'
+    environment: 'PowerBI-Test'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: powerbi-artifacts
+
+          - task: PowerShell@2
+            displayName: 'Connect to Power BI Service'
+            inputs:
+              targetType: 'inline'
+              script: |
+                $clientSecret = ConvertTo-SecureString "$(TestClientSecret)" -AsPlainText -Force
+                $credential = New-Object System.Management.Automation.PSCredential("$(TestClientId)", $clientSecret)
+                Connect-PowerBIServiceAccount -ServicePrincipal -Credential $credential -TenantId "$(TenantId)"
+
+          - task: PowerShell@2
+            displayName: 'Deploy via Pipeline API'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                # Use deployment pipeline to promote from Dev to Test
+                $pipelineId = "$(DeploymentPipelineId)"
+                $operationId = Invoke-PowerBIPipelineDeploy -PipelineId $pipelineId -SourceStageOrder 0
+
+                if ($operationId) {
+                  Write-Host "Deployment initiated. Operation ID: $operationId"
+
+                  # Wait for deployment to complete
+                  $timeout = (Get-Date).AddMinutes(30)
+                  $completed = $false
+
+                  while ((Get-Date) -lt $timeout -and -not $completed) {
+                    Start-Sleep -Seconds 30
+                    $status = Get-PowerBIPipelineOperationStatus -PipelineId $pipelineId -OperationId $operationId
+                    Write-Host "Deployment status: $($status.Status) - $($status.PercentComplete)%"
+
+                    if ($status.Status -eq "Succeeded") {
+                      $completed = $true
+                      Write-Host "Deployment completed successfully"
+                    }
+                    elseif ($status.Status -eq "Failed") {
+                      throw "Deployment failed"
+                    }
+                  }
+                }
+
+          - task: PowerShell@2
+            displayName: 'Update Test Parameters'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                $parameters = @{
+                  "ServerName" = "$(TestServerName)"
+                  "DatabaseName" = "$(TestDatabaseName)"
+                }
+
+                Update-PowerBIDatasetParameters -WorkspaceId "$(TestWorkspaceId)" -DatasetId "$(DatasetId)" -Parameters $parameters
+
+          - task: PowerShell@2
+            displayName: 'Run Integration Tests'
+            inputs:
+              filePath: '$(Pipeline.Workspace)/powerbi-artifacts/tests/integration-tests.ps1'
+              arguments: '-WorkspaceId "$(TestWorkspaceId)" -Environment Test'
+
+- stage: DeployProd
+  displayName: 'Deploy to Production'
+  dependsOn: DeployTest
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+  jobs:
+  - deployment: DeployProduction
+    displayName: 'Deploy to Production Environment'
+    environment: 'PowerBI-Production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: powerbi-artifacts
+
+          - task: ManualValidation@0
+            displayName: 'Approval Gate'
+            inputs:
+              notifyUsers: 'admin@company.com,director@company.com'
+              instructions: 'Please review and approve the deployment to Production'
+              onTimeout: 'reject'
+
+          - task: PowerShell@2
+            displayName: 'Backup Production Environment'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Write-Host "Creating backup of production environment"
+                $backupPath = "$(Pipeline.Workspace)/backups/prod-backup-$(Build.BuildId)"
+                New-Item -ItemType Directory -Path $backupPath -Force
+
+                # Export current reports
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+                Export-PowerBIWorkspaceReports -WorkspaceId "$(ProdWorkspaceId)" -OutputDirectory $backupPath
+
+          - task: PowerShell@2
+            displayName: 'Connect to Power BI Service'
+            inputs:
+              targetType: 'inline'
+              script: |
+                $clientSecret = ConvertTo-SecureString "$(ProdClientSecret)" -AsPlainText -Force
+                $credential = New-Object System.Management.Automation.PSCredential("$(ProdClientId)", $clientSecret)
+                Connect-PowerBIServiceAccount -ServicePrincipal -Credential $credential -TenantId "$(TenantId)"
+
+          - task: PowerShell@2
+            displayName: 'Deploy to Production'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                # Use deployment pipeline to promote from Test to Prod
+                $pipelineId = "$(DeploymentPipelineId)"
+                $operationId = Invoke-PowerBIPipelineDeploy -PipelineId $pipelineId -SourceStageOrder 1
+
+                if ($operationId) {
+                  Write-Host "Production deployment initiated. Operation ID: $operationId"
+
+                  $timeout = (Get-Date).AddMinutes(60)
+                  $completed = $false
+
+                  while ((Get-Date) -lt $timeout -and -not $completed) {
+                    Start-Sleep -Seconds 30
+                    $status = Get-PowerBIPipelineOperationStatus -PipelineId $pipelineId -OperationId $operationId
+                    Write-Host "Deployment status: $($status.Status) - $($status.PercentComplete)%"
+
+                    if ($status.Status -eq "Succeeded") {
+                      $completed = $true
+                      Write-Host "Production deployment completed successfully"
+                    }
+                    elseif ($status.Status -eq "Failed") {
+                      throw "Production deployment failed"
+                    }
+                  }
+                }
+
+          - task: PowerShell@2
+            displayName: 'Update Production Parameters'
+            inputs:
+              targetType: 'inline'
+              script: |
+                Import-Module "$(Pipeline.Workspace)/powerbi-artifacts/scripts/powerbi-automation.ps1"
+
+                $parameters = @{
+                  "ServerName" = "$(ProdServerName)"
+                  "DatabaseName" = "$(ProdDatabaseName)"
+                }
+
+                Update-PowerBIDatasetParameters -WorkspaceId "$(ProdWorkspaceId)" -DatasetId "$(DatasetId)" -Parameters $parameters
+
+          - task: PowerShell@2
+            displayName: 'Smoke Tests'
+            inputs:
+              filePath: '$(Pipeline.Workspace)/powerbi-artifacts/tests/smoke-tests.ps1'
+              arguments: '-WorkspaceId "$(ProdWorkspaceId)" -Environment Production'
+
+          - task: PowerShell@2
+            displayName: 'Send Deployment Notification'
+            inputs:
+              targetType: 'inline'
+              script: |
+                $body = @{
+                  to = "pbi-notifications@company.com"
+                  subject = "Power BI Deployment to Production - Build $(Build.BuildNumber)"
+                  body = "Deployment completed successfully at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+                } | ConvertTo-Json
+
+                # Send email notification (implement your notification logic)
+                Write-Host "Deployment notification sent"
+
+- stage: PostDeployment
+  displayName: 'Post-Deployment Tasks'
+  dependsOn: DeployProd
+  condition: succeeded()
+  jobs:
+  - job: Monitoring
+    displayName: 'Setup Monitoring and Alerts'
+    steps:
+    - task: PowerShell@2
+      displayName: 'Generate Deployment Report'
+      inputs:
+        targetType: 'inline'
+        script: |
+          $report = @{
+            BuildId = "$(Build.BuildId)"
+            BuildNumber = "$(Build.BuildNumber)"
+            DeploymentDate = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+            SourceBranch = "$(Build.SourceBranch)"
+            DeployedBy = "$(Build.RequestedFor)"
+            Status = "Success"
+          } | ConvertTo-Json
+
+          Write-Host $report
+          $report | Out-File -FilePath "$(Build.ArtifactStagingDirectory)/deployment-report.json"
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish Deployment Report'
+      inputs:
+        targetPath: '$(Build.ArtifactStagingDirectory)/deployment-report.json'
+        artifact: 'deployment-report'

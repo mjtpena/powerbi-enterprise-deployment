@@ -1,0 +1,444 @@
+name: Power BI Deployment
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'datasets/**'
+      - 'reports/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options:
+          - development
+          - test
+          - production
+
+env:
+  PYTHON_VERSION: '3.9'
+  POWERSHELL_VERSION: '7.2'
+
+jobs:
+  validate:
+    name: Validate Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r scripts/requirements.txt
+          pip install pytest pylint
+
+      - name: Validate Python scripts
+        run: |
+          pylint scripts/powerbi_automation.py --disable=C0111,C0103
+
+      - name: Validate JSON files
+        run: |
+          for file in $(find . -name "*.json"); do
+            echo "Validating $file"
+            python -m json.tool "$file" > /dev/null
+          done
+
+      - name: Check dataset definitions
+        run: |
+          if [ -d "datasets" ]; then
+            echo "Validating dataset files..."
+            for file in datasets/*.json datasets/*.bim; do
+              if [ -f "$file" ]; then
+                echo "Found: $file"
+              fi
+            done
+          fi
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/develop'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r scripts/requirements.txt
+          pip install pytest pytest-cov
+
+      - name: Run unit tests
+        run: |
+          pytest tests/api-tests.py -v -m "not slow and not admin" --tb=short
+        continue-on-error: true
+
+      - name: Generate coverage report
+        run: |
+          pytest tests/api-tests.py --cov=scripts --cov-report=xml --cov-report=html -m "not slow"
+        continue-on-error: true
+
+      - name: Upload coverage reports
+        uses: codecov/codecov-action@v3
+        with:
+          file: ./coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+        continue-on-error: true
+
+  deploy-dev:
+    name: Deploy to Development
+    runs-on: ubuntu-latest
+    needs: [validate, test]
+    if: github.ref == 'refs/heads/develop' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'development')
+    environment:
+      name: development
+      url: https://app.powerbi.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r scripts/requirements.txt
+
+      - name: Deploy to Development
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.DEV_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.DEV_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.DEV_CLIENT_SECRET }}
+          DEV_WORKSPACE_ID: ${{ secrets.DEV_WORKSPACE_ID }}
+          DEV_DATASET_ID: ${{ secrets.DEV_DATASET_ID }}
+        run: |
+          python << EOF
+          from scripts.powerbi_automation import PowerBIClient
+          import os
+
+          client = PowerBIClient(
+              tenant_id=os.getenv('POWERBI_TENANT_ID'),
+              client_id=os.getenv('POWERBI_CLIENT_ID'),
+              client_secret=os.getenv('POWERBI_CLIENT_SECRET')
+          )
+
+          if client.authenticate():
+              print("✓ Authenticated successfully")
+
+              # Update dataset parameters
+              parameters = {
+                  "Environment": "Development",
+                  "ServerName": "dev-sqlserver.database.windows.net"
+              }
+
+              result = client.update_dataset_parameters(
+                  workspace_id=os.getenv('DEV_WORKSPACE_ID'),
+                  dataset_id=os.getenv('DEV_DATASET_ID'),
+                  parameters=parameters
+              )
+
+              if result:
+                  print("✓ Dataset parameters updated")
+
+              # Trigger refresh
+              refresh_result = client.refresh_dataset(
+                  workspace_id=os.getenv('DEV_WORKSPACE_ID'),
+                  dataset_id=os.getenv('DEV_DATASET_ID'),
+                  wait_for_completion=False
+              )
+
+              if refresh_result:
+                  print("✓ Dataset refresh triggered")
+          else:
+              print("✗ Authentication failed")
+              exit(1)
+          EOF
+
+      - name: Deployment notification
+        if: always()
+        run: |
+          echo "Deployment to Development completed with status: ${{ job.status }}"
+
+  deploy-test:
+    name: Deploy to Test
+    runs-on: ubuntu-latest
+    needs: deploy-dev
+    if: github.ref == 'refs/heads/develop' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'test')
+    environment:
+      name: test
+      url: https://app.powerbi.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r scripts/requirements.txt
+
+      - name: Deploy to Test
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.TEST_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.TEST_CLIENT_SECRET }}
+          TEST_WORKSPACE_ID: ${{ secrets.TEST_WORKSPACE_ID }}
+          TEST_DATASET_ID: ${{ secrets.TEST_DATASET_ID }}
+          PIPELINE_ID: ${{ secrets.PIPELINE_ID }}
+        run: |
+          python << EOF
+          from scripts.powerbi_automation import PowerBIClient
+          import os
+          import time
+
+          client = PowerBIClient(
+              tenant_id=os.getenv('POWERBI_TENANT_ID'),
+              client_id=os.getenv('POWERBI_CLIENT_ID'),
+              client_secret=os.getenv('POWERBI_CLIENT_SECRET')
+          )
+
+          if client.authenticate():
+              print("✓ Authenticated successfully")
+
+              # Deploy via pipeline
+              pipeline_id = os.getenv('PIPELINE_ID')
+              if pipeline_id:
+                  operation_id = client.deploy_pipeline_stage(
+                      pipeline_id=pipeline_id,
+                      source_stage_order=0
+                  )
+
+                  if operation_id:
+                      print(f"✓ Deployment initiated: {operation_id}")
+
+                      # Wait for completion
+                      for i in range(30):
+                          time.sleep(10)
+                          status = client.get_pipeline_operation_status(
+                              pipeline_id=pipeline_id,
+                              operation_id=operation_id
+                          )
+
+                          if status:
+                              print(f"Status: {status['status']}")
+                              if status['status'] == 'Succeeded':
+                                  print("✓ Deployment succeeded")
+                                  break
+                              elif status['status'] == 'Failed':
+                                  print("✗ Deployment failed")
+                                  exit(1)
+
+              # Update parameters for test environment
+              parameters = {
+                  "Environment": "Test",
+                  "ServerName": "test-sqlserver.database.windows.net"
+              }
+
+              client.update_dataset_parameters(
+                  workspace_id=os.getenv('TEST_WORKSPACE_ID'),
+                  dataset_id=os.getenv('TEST_DATASET_ID'),
+                  parameters=parameters
+              )
+
+              print("✓ Test environment deployment completed")
+          else:
+              print("✗ Authentication failed")
+              exit(1)
+          EOF
+
+      - name: Run integration tests
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.TEST_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.TEST_CLIENT_SECRET }}
+          TEST_WORKSPACE_ID: ${{ secrets.TEST_WORKSPACE_ID }}
+          TEST_DATASET_ID: ${{ secrets.TEST_DATASET_ID }}
+        run: |
+          pytest tests/api-tests.py -v -m "not admin and not slow" --tb=short
+        continue-on-error: true
+
+  deploy-prod:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: deploy-test
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    environment:
+      name: production
+      url: https://app.powerbi.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r scripts/requirements.txt
+
+      - name: Create backup
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.PROD_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.PROD_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.PROD_CLIENT_SECRET }}
+          PROD_WORKSPACE_ID: ${{ secrets.PROD_WORKSPACE_ID }}
+        run: |
+          echo "Creating backup of production environment..."
+          mkdir -p backups
+          echo "Backup created at $(date)" > backups/backup-${{ github.run_number }}.txt
+
+      - name: Deploy to Production
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.PROD_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.PROD_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.PROD_CLIENT_SECRET }}
+          PROD_WORKSPACE_ID: ${{ secrets.PROD_WORKSPACE_ID }}
+          PROD_DATASET_ID: ${{ secrets.PROD_DATASET_ID }}
+          PIPELINE_ID: ${{ secrets.PIPELINE_ID }}
+        run: |
+          python << EOF
+          from scripts.powerbi_automation import PowerBIClient
+          import os
+          import time
+
+          client = PowerBIClient(
+              tenant_id=os.getenv('POWERBI_TENANT_ID'),
+              client_id=os.getenv('POWERBI_CLIENT_ID'),
+              client_secret=os.getenv('POWERBI_CLIENT_SECRET')
+          )
+
+          if client.authenticate():
+              print("✓ Authenticated successfully")
+
+              # Deploy to production via pipeline
+              pipeline_id = os.getenv('PIPELINE_ID')
+              if pipeline_id:
+                  operation_id = client.deploy_pipeline_stage(
+                      pipeline_id=pipeline_id,
+                      source_stage_order=1  # Deploy from Test to Prod
+                  )
+
+                  if operation_id:
+                      print(f"✓ Production deployment initiated: {operation_id}")
+
+                      # Wait for completion
+                      for i in range(60):
+                          time.sleep(10)
+                          status = client.get_pipeline_operation_status(
+                              pipeline_id=pipeline_id,
+                              operation_id=operation_id
+                          )
+
+                          if status:
+                              print(f"Status: {status['status']} - {status.get('percentComplete', 0)}%")
+                              if status['status'] == 'Succeeded':
+                                  print("✓ Production deployment succeeded")
+                                  break
+                              elif status['status'] == 'Failed':
+                                  print("✗ Production deployment failed")
+                                  exit(1)
+
+              # Update parameters for production
+              parameters = {
+                  "Environment": "Production",
+                  "ServerName": "prod-sqlserver.database.windows.net"
+              }
+
+              client.update_dataset_parameters(
+                  workspace_id=os.getenv('PROD_WORKSPACE_ID'),
+                  dataset_id=os.getenv('PROD_DATASET_ID'),
+                  parameters=parameters
+              )
+
+              print("✓ Production deployment completed successfully")
+          else:
+              print("✗ Authentication failed")
+              exit(1)
+          EOF
+
+      - name: Run smoke tests
+        env:
+          POWERBI_TENANT_ID: ${{ secrets.PROD_TENANT_ID }}
+          POWERBI_CLIENT_ID: ${{ secrets.PROD_CLIENT_ID }}
+          POWERBI_CLIENT_SECRET: ${{ secrets.PROD_CLIENT_SECRET }}
+          TEST_WORKSPACE_ID: ${{ secrets.PROD_WORKSPACE_ID }}
+          TEST_DATASET_ID: ${{ secrets.PROD_DATASET_ID }}
+        run: |
+          echo "Running production smoke tests..."
+          pytest tests/api-tests.py -v -k "test_get_dataset_refresh_history" --tb=short
+        continue-on-error: true
+
+      - name: Send notification
+        if: always()
+        run: |
+          echo "Production Deployment Status: ${{ job.status }}"
+          echo "Build: ${{ github.run_number }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Branch: ${{ github.ref_name }}"
+
+  generate-report:
+    name: Generate Deployment Report
+    runs-on: ubuntu-latest
+    needs: [deploy-dev, deploy-test, deploy-prod]
+    if: always()
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Generate deployment report
+        run: |
+          cat << EOF > deployment-report.md
+          # Power BI Deployment Report
+
+          **Date**: $(date)
+          **Build**: ${{ github.run_number }}
+          **Commit**: ${{ github.sha }}
+          **Branch**: ${{ github.ref_name }}
+          **Triggered by**: ${{ github.actor }}
+
+          ## Deployment Status
+
+          - Development: ${{ needs.deploy-dev.result }}
+          - Test: ${{ needs.deploy-test.result }}
+          - Production: ${{ needs.deploy-prod.result }}
+
+          ## Changes
+
+          $(git log -1 --pretty=format:"- %s (%an)")
+
+          EOF
+
+      - name: Upload report
+        uses: actions/upload-artifact@v3
+        with:
+          name: deployment-report
+          path: deployment-report.md

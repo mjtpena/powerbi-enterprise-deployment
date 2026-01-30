@@ -1,0 +1,407 @@
+{
+  "name": "SalesDataset",
+  "compatibilityLevel": 1567,
+  "model": {
+    "culture": "en-US",
+    "dataSources": [
+      {
+        "type": "structured",
+        "name": "SQL/sqlserver database adventureworks",
+        "connectionDetails": {
+          "protocol": "tds",
+          "address": {
+            "server": "sqlserver.database.windows.net",
+            "database": "adventureworks"
+          },
+          "authentication": null,
+          "query": null
+        },
+        "credential": {
+          "AuthenticationKind": "ServiceAccount",
+          "kind": "SQL",
+          "path": "sqlserver.database.windows.net;adventureworks",
+          "EncryptConnection": true,
+          "PrivacySetting": "Organizational"
+        }
+      }
+    ],
+    "tables": [
+      {
+        "name": "FactSales",
+        "columns": [
+          {
+            "name": "SalesOrderID",
+            "dataType": "int64",
+            "sourceColumn": "SalesOrderID"
+          },
+          {
+            "name": "OrderDate",
+            "dataType": "dateTime",
+            "sourceColumn": "OrderDate"
+          },
+          {
+            "name": "CustomerID",
+            "dataType": "int64",
+            "sourceColumn": "CustomerID"
+          },
+          {
+            "name": "ProductID",
+            "dataType": "int64",
+            "sourceColumn": "ProductID"
+          },
+          {
+            "name": "TerritoryID",
+            "dataType": "int64",
+            "sourceColumn": "TerritoryID"
+          },
+          {
+            "name": "Quantity",
+            "dataType": "int64",
+            "sourceColumn": "Quantity"
+          },
+          {
+            "name": "UnitPrice",
+            "dataType": "decimal",
+            "sourceColumn": "UnitPrice"
+          },
+          {
+            "name": "SalesAmount",
+            "dataType": "decimal",
+            "sourceColumn": "SalesAmount"
+          },
+          {
+            "name": "TotalCost",
+            "dataType": "decimal",
+            "sourceColumn": "TotalCost"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Partition",
+            "dataView": "full",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"sqlserver.database.windows.net\", \"adventureworks\"),",
+                "    dbo_FactSales = Source{[Schema=\"dbo\",Item=\"FactSales\"]}[Data]",
+                "in",
+                "    dbo_FactSales"
+              ]
+            }
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Sales",
+            "expression": "SUM(FactSales[SalesAmount])",
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Sales Metrics"
+          },
+          {
+            "name": "Total Cost",
+            "expression": "SUM(FactSales[TotalCost])",
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Sales Metrics"
+          },
+          {
+            "name": "Gross Profit",
+            "expression": "[Total Sales] - [Total Cost]",
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Sales Metrics"
+          },
+          {
+            "name": "Gross Profit Margin %",
+            "expression": "DIVIDE([Gross Profit], [Total Sales], 0)",
+            "formatString": "0.00%",
+            "displayFolder": "Sales Metrics"
+          },
+          {
+            "name": "YTD Sales",
+            "expression": [
+              "CALCULATE(",
+              "    [Total Sales],",
+              "    DATESYTD(DimDate[Date])",
+              ")"
+            ],
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Time Intelligence"
+          },
+          {
+            "name": "Prior Year Sales",
+            "expression": [
+              "CALCULATE(",
+              "    [Total Sales],",
+              "    SAMEPERIODLASTYEAR(DimDate[Date])",
+              ")"
+            ],
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Time Intelligence"
+          },
+          {
+            "name": "YoY Growth %",
+            "expression": [
+              "VAR CurrentSales = [Total Sales]",
+              "VAR PriorSales = [Prior Year Sales]",
+              "RETURN",
+              "    DIVIDE(CurrentSales - PriorSales, PriorSales, 0)"
+            ],
+            "formatString": "0.00%",
+            "displayFolder": "Time Intelligence"
+          },
+          {
+            "name": "Sales per Customer",
+            "expression": "DIVIDE([Total Sales], DISTINCTCOUNT(FactSales[CustomerID]), 0)",
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Customer Metrics"
+          },
+          {
+            "name": "Average Order Value",
+            "expression": "AVERAGEX(FactSales, FactSales[SalesAmount])",
+            "formatString": "\"$\"#,0.00",
+            "displayFolder": "Sales Metrics"
+          }
+        ]
+      },
+      {
+        "name": "DimCustomer",
+        "columns": [
+          {
+            "name": "CustomerID",
+            "dataType": "int64",
+            "sourceColumn": "CustomerID"
+          },
+          {
+            "name": "CustomerName",
+            "dataType": "string",
+            "sourceColumn": "CustomerName"
+          },
+          {
+            "name": "Email",
+            "dataType": "string",
+            "sourceColumn": "Email"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "Region"
+          },
+          {
+            "name": "Country",
+            "dataType": "string",
+            "sourceColumn": "Country"
+          },
+          {
+            "name": "CustomerSegment",
+            "dataType": "string",
+            "sourceColumn": "CustomerSegment"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Partition",
+            "dataView": "full",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"sqlserver.database.windows.net\", \"adventureworks\"),",
+                "    dbo_DimCustomer = Source{[Schema=\"dbo\",Item=\"DimCustomer\"]}[Data]",
+                "in",
+                "    dbo_DimCustomer"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "DimProduct",
+        "columns": [
+          {
+            "name": "ProductID",
+            "dataType": "int64",
+            "sourceColumn": "ProductID"
+          },
+          {
+            "name": "ProductName",
+            "dataType": "string",
+            "sourceColumn": "ProductName"
+          },
+          {
+            "name": "Category",
+            "dataType": "string",
+            "sourceColumn": "Category"
+          },
+          {
+            "name": "SubCategory",
+            "dataType": "string",
+            "sourceColumn": "SubCategory"
+          },
+          {
+            "name": "Color",
+            "dataType": "string",
+            "sourceColumn": "Color"
+          },
+          {
+            "name": "StandardCost",
+            "dataType": "decimal",
+            "sourceColumn": "StandardCost"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Partition",
+            "dataView": "full",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"sqlserver.database.windows.net\", \"adventureworks\"),",
+                "    dbo_DimProduct = Source{[Schema=\"dbo\",Item=\"DimProduct\"]}[Data]",
+                "in",
+                "    dbo_DimProduct"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "DimDate",
+        "columns": [
+          {
+            "name": "Date",
+            "dataType": "dateTime",
+            "sourceColumn": "Date"
+          },
+          {
+            "name": "Year",
+            "dataType": "int64",
+            "sourceColumn": "Year"
+          },
+          {
+            "name": "Quarter",
+            "dataType": "int64",
+            "sourceColumn": "Quarter"
+          },
+          {
+            "name": "Month",
+            "dataType": "int64",
+            "sourceColumn": "Month"
+          },
+          {
+            "name": "MonthName",
+            "dataType": "string",
+            "sourceColumn": "MonthName"
+          },
+          {
+            "name": "DayOfWeek",
+            "dataType": "int64",
+            "sourceColumn": "DayOfWeek"
+          },
+          {
+            "name": "DayName",
+            "dataType": "string",
+            "sourceColumn": "DayName"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Partition",
+            "dataView": "full",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"sqlserver.database.windows.net\", \"adventureworks\"),",
+                "    dbo_DimDate = Source{[Schema=\"dbo\",Item=\"DimDate\"]}[Data]",
+                "in",
+                "    dbo_DimDate"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "DimTerritory",
+        "columns": [
+          {
+            "name": "TerritoryID",
+            "dataType": "int64",
+            "sourceColumn": "TerritoryID"
+          },
+          {
+            "name": "TerritoryName",
+            "dataType": "string",
+            "sourceColumn": "TerritoryName"
+          },
+          {
+            "name": "TerritoryRegion",
+            "dataType": "string",
+            "sourceColumn": "TerritoryRegion"
+          },
+          {
+            "name": "TerritoryCountry",
+            "dataType": "string",
+            "sourceColumn": "TerritoryCountry"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Partition",
+            "dataView": "full",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"sqlserver.database.windows.net\", \"adventureworks\"),",
+                "    dbo_DimTerritory = Source{[Schema=\"dbo\",Item=\"DimTerritory\"]}[Data]",
+                "in",
+                "    dbo_DimTerritory"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "name": "FactSales-DimCustomer",
+        "fromTable": "FactSales",
+        "fromColumn": "CustomerID",
+        "toTable": "DimCustomer",
+        "toColumn": "CustomerID",
+        "crossFilteringBehavior": "oneDirection"
+      },
+      {
+        "name": "FactSales-DimProduct",
+        "fromTable": "FactSales",
+        "fromColumn": "ProductID",
+        "toTable": "DimProduct",
+        "toColumn": "ProductID",
+        "crossFilteringBehavior": "oneDirection"
+      },
+      {
+        "name": "FactSales-DimDate",
+        "fromTable": "FactSales",
+        "fromColumn": "OrderDate",
+        "toTable": "DimDate",
+        "toColumn": "Date",
+        "crossFilteringBehavior": "oneDirection"
+      },
+      {
+        "name": "FactSales-DimTerritory",
+        "fromTable": "FactSales",
+        "fromColumn": "TerritoryID",
+        "toTable": "DimTerritory",
+        "toColumn": "TerritoryID",
+        "crossFilteringBehavior": "oneDirection"
+      }
+    ],
+    "annotations": [
+      {
+        "name": "ClientCompatibilityLevel",
+        "value": "700"
+      }
+    ]
+  }
+}

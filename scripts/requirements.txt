@@ -1,0 +1,25 @@
+# Power BI Enterprise Automation - Python Dependencies
+
+# Core dependencies
+requests>=2.31.0
+msal>=1.24.0
+python-dateutil>=2.8.2
+
+# Testing dependencies
+pytest>=7.4.0
+pytest-cov>=4.1.0
+pytest-mock>=3.11.0
+
+# Development dependencies
+black>=23.7.0
+pylint>=2.17.0
+mypy>=1.4.0
+
+# Optional dependencies for advanced features
+pandas>=2.0.0
+azure-identity>=1.13.0
+azure-storage-blob>=12.17.0
+
+# Monitoring and logging
+structlog>=23.1.0
+python-json-logger>=2.0.7
